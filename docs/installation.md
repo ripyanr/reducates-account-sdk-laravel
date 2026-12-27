@@ -31,7 +31,7 @@ php artisan vendor:publish --tag=reducates-account-sso-views
 | --- | --- | --- |
 | `reducates-account-sso-config` | `config/reducates-account-sso.php` | Full configuration reference (optional — sensible defaults ship with the package) |
 | `reducates-account-sso-migrations` | `database/migrations/` | Creates the `reducates_account_accounts` and `reducates_account_webhook_events` tables |
-| `reducates-account-sso-views` | `resources/views/vendor/reducates-account` | The `<x-reducates-account::button />` Blade component, for customization |
+| `reducates-account-sso-views` | `resources/views/vendor/reducates-account` | The login button, the app launcher and the error page, for customization |
 
 Publishing the config is optional: the package merges its defaults, so you only need to publish it
 when you want to change non-env settings. The migrations are required. The views only need
@@ -80,9 +80,8 @@ REDUCATES_ACCOUNT_SSO_CLIENT_SECRET=your-client-secret
 REDUCATES_ACCOUNT_SSO_REDIRECT_URI=https://your-app.example.com/reducates-account/callback
 ```
 
-`REDUCATES_ACCOUNT_SSO_SERVER_URL` defaults to `https://account.reducates.com` — set it only when this
-deployment talks to a different Reducates Account instance (staging or private). The remaining variables
-are always required and are issued when your client is registered.
+All four are required. Point `REDUCATES_ACCOUNT_SSO_SERVER_URL` at another HTTPS address when this
+deployment talks to a staging or private Reducates Account instance.
 
 Optional variables:
 

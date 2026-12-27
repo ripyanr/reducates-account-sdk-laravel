@@ -38,37 +38,73 @@ sign-on, tokens, webhooks, directory, and app launcher for Laravel 13 applicatio
 
 ```bash
 composer require reducates-account/sdk
-php artisan vendor:publish --tag=reducates-account-sso-config
 php artisan vendor:publish --tag=reducates-account-sso-migrations
 php artisan migrate
 ```
 
-The service provider and `ReducatesAccount` facade are auto-discovered.
+The service provider and `ReducatesAccount` facade are auto-discovered. The package merges its own
+defaults, so publish the other files only when you change them:
+
+```bash
+php artisan vendor:publish --tag=reducates-account-sso-config   # settings without an env var
+php artisan vendor:publish --tag=reducates-account-sso-views    # login button, launcher and error page
+```
 
 ## Quickstart
 
-1. Ask the Reducates Account admin to register your application (name, logo, redirect URI
-   `https://your-app/reducates-account/callback`, scopes `profile email`, confidential client).
-2. Configure your environment:
+1. **Register your application** with the Reducates Account admin: name, logo, redirect URI
+   `https://your-app/reducates-account/callback`, scopes `profile email`, client type *confidential*.
+   You receive a client id and secret.
 
-```env
-REDUCATES_ACCOUNT_SSO_SERVER_URL=https://account.reducates.com
-REDUCATES_ACCOUNT_SSO_CLIENT_ID=your-client-id
-REDUCATES_ACCOUNT_SSO_CLIENT_SECRET=your-client-secret
-REDUCATES_ACCOUNT_SSO_REDIRECT_URI=https://your-app/reducates-account/callback
-```
+2. **Set the environment variables.** All four are required:
 
-> `REDUCATES_ACCOUNT_SSO_SERVER_URL` is **not** hardcoded — `https://account.reducates.com` above is the
-> built-in default. Omit the variable to use it, or point it at whichever Reducates Account instance
-> serves this deployment (staging or private); any HTTPS base URL works.
+   ```env
+   REDUCATES_ACCOUNT_SSO_SERVER_URL=https://account.reducates.com
+   REDUCATES_ACCOUNT_SSO_CLIENT_ID=your-client-id
+   REDUCATES_ACCOUNT_SSO_CLIENT_SECRET=your-client-secret
+   REDUCATES_ACCOUNT_SSO_REDIRECT_URI=https://your-app/reducates-account/callback
+   ```
 
-3. Add a login button to your login page:
+   Point the server URL at another HTTPS address to use a staging or private instance.
 
-```blade
-<x-reducates-account::button class="btn btn-primary" />
-```
+3. **Add the login button** to your login page:
 
-4. (Optional) force SSO-only authentication by appending the middleware to your `web` group:
+   ```blade
+   <x-reducates-account::button class="btn btn-primary" />
+   ```
+
+   The first login links the identity to the local user with the same verified email, or creates
+   one. To decide this yourself, see [Custom resolver](docs/configuration.md#custom-resolver).
+
+4. **Add a logout form.** The route accepts `POST` only:
+
+   ```blade
+   <form method="POST" action="{{ route('reducates-account.logout') }}">
+       @csrf
+       <button type="submit">Log out</button>
+   </form>
+   ```
+
+   It revokes the stored tokens, ends the local session, then ends the Reducates Account session
+   too. Set `logout.global` to `false` in the config to end only the local session.
+
+5. **Verify the setup:**
+
+   ```bash
+   php artisan reducates-account:check
+   ```
+
+   It checks the configuration, the callback route, the tables and the connection to the server,
+   and prints a hint for each check that fails. A failed check gives a non-zero exit code, so you
+   can run it in a deploy pipeline.
+
+A login that fails (consent rejected, email not verified, account suspended) ends on the package's
+error page. To show the message on your own page instead, see
+[Error display](docs/login-flow.md#error-display).
+
+### Make SSO the only way in
+
+Append both middleware to your `web` group:
 
 ```php
 // bootstrap/app.php
@@ -80,17 +116,32 @@ REDUCATES_ACCOUNT_SSO_REDIRECT_URI=https://your-app/reducates-account/callback
 })
 ```
 
-and enable enforcement in `config/reducates-account-sso.php` (there is no env var for this key):
+and enable status enforcement in `config/reducates-account-sso.php` (there is no env var for this key):
 
 ```php
 'middleware' => ['enforce_status' => true],
 ```
 
-5. Verify your setup:
+A suspension on the server reaches your application through [webhooks](docs/webhooks.md), so enable
+those as well.
 
-```bash
-php artisan reducates-account:check
-```
+## Middleware and commands
+
+| Middleware alias | Behavior |
+| --- | --- |
+| `reducates-account.active` | With `middleware.enforce_status`, logs out users whose linked account is suspended or deleted. Requests without a session get a `401`. Guests and local users without a link pass. |
+| `reducates-account.exclusive` | Sends guests from your local login, register and password routes (`exclusive.routes`) to Reducates Account. |
+| `reducates-account.silent` | Signs in guests who already have a Reducates Account session, without showing a login page. |
+
+| Command | Purpose |
+| --- | --- |
+| `reducates-account:check` | Diagnose configuration, database and connectivity. |
+| `reducates-account:directory:sync {--since=}` | Walk the user directory, in full or from a point in time. See [Directory sync](docs/directory-sync.md). |
+| `reducates-account:prune-webhooks {--days=30}` | Delete old webhook records. Schedule it daily. |
+
+The routes are listed in [Login/logout flow](docs/login-flow.md#routes), the events in
+[Webhooks](docs/webhooks.md#events-dispatched). To call Reducates Account APIs as the user, see
+[Refreshing tokens](docs/login-flow.md#refreshing-tokens).
 
 ## App launcher
 
@@ -162,6 +213,20 @@ The third throttle argument gives the probe its own counter. Without it, Laravel
 webhooks from the Reducates Account address together.
 
 With a Content Security Policy, allow the Reducates Account origin in `script-src` and `img-src`.
+
+## Troubleshooting
+
+Start with `php artisan reducates-account:check`.
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `server.base_url is not configured` | `REDUCATES_ACCOUNT_SSO_SERVER_URL` is empty. It has no default. |
+| `419` on the callback | The callback was refreshed or opened twice, or the session was lost on the way. State and PKCE verifier work once: start again from the login button. If it happens every time, check that the application keeps its session cookie. |
+| Login ends on the error page | The page shows the reason, usually a rejected consent, an email that is not verified, or a suspended account. |
+| `405` on logout | The logout route accepts `POST` only. Use a form with `@csrf`. |
+| Webhooks answer `200` but nothing happens | A delivery that fails verification is dropped without an error status. The reason is in your application log: a wrong secret, or a clock more than 300 seconds off. |
+| `check` fails on the server URL in local development | The command accepts only `https://`, even when `REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE` lets the login itself use `http://`. |
+| `InvalidGrant` while refreshing a token | The grant was revoked. Log the user out and start a new login, never retry. |
 
 ## Documentation
 

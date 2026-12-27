@@ -8,7 +8,7 @@ settings.
 
 | Variable | Config key |
 | --- | --- |
-| `REDUCATES_ACCOUNT_SSO_SERVER_URL` | `server.base_url` |
+| `REDUCATES_ACCOUNT_SSO_SERVER_URL` | `server.base_url` | `string` | `REDUCATES_ACCOUNT_SSO_SERVER_URL` (no default) | Base URL of the Reducates Account server, required. An empty value throws `ConfigurationInvalid`. Any HTTPS URL is accepted; `http://` only with `APP_ENV=local` + `server.allow_insecure`. |
 | `REDUCATES_ACCOUNT_SSO_CLIENT_ID` | `client.id` |
 | `REDUCATES_ACCOUNT_SSO_CLIENT_SECRET` | `client.secret` |
 | `REDUCATES_ACCOUNT_SSO_REDIRECT_URI` | `client.redirect_uri` |
@@ -18,6 +18,10 @@ settings.
 | `REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS` | `webhooks.secrets[1]` |
 | `REDUCATES_ACCOUNT_SSO_DIRECTORY_ENABLED` | `directory.enabled` |
 | `REDUCATES_ACCOUNT_SSO_USER_MODEL` | `user.model` |
+| `REDUCATES_ACCOUNT_SSO_PROVIDER_NAME` | `provider_name` |
+| `REDUCATES_ACCOUNT_SSO_POST_LOGOUT_REDIRECT_URI` | `logout.post_logout_redirect_uri` |
+| `REDUCATES_ACCOUNT_SSO_SILENT_ENABLED` | `silent.enabled` |
+| `REDUCATES_ACCOUNT_SSO_SILENT_COOLDOWN` | `silent.cooldown_seconds` |
 
 ## Full key reference
 
@@ -25,7 +29,7 @@ settings.
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `server.base_url` | `string` | `https://account.reducates.com` (via `REDUCATES_ACCOUNT_SSO_SERVER_URL`) | Base URL of the Reducates Account server — defaults to the production instance; override for staging or private deployments. Any HTTPS URL is accepted; `http://` only with `APP_ENV=local` + `server.allow_insecure`. An explicitly empty value still throws `ConfigurationInvalid`. |
+| `server.base_url` | `string` | `REDUCATES_ACCOUNT_SSO_SERVER_URL` (no default) | Base URL of the Reducates Account server, required. An empty value throws `ConfigurationInvalid`. Any HTTPS URL is accepted; `http://` only with `APP_ENV=local` + `server.allow_insecure`. |
 | `server.authorize_path` | `string` | `/oauth/authorize` | Authorization endpoint path. |
 | `server.token_path` | `string` | `/oauth/token` | Token endpoint path (code exchange, refresh, client credentials). |
 | `server.introspect_path` | `string` | `/oauth/introspect` | Token introspection endpoint path. |
@@ -68,11 +72,9 @@ settings.
 | `routes.enabled` | `bool` | `true` | Register the login/callback/logout routes. Disable if you want to mount them yourself. |
 | `routes.prefix` | `string` | `reducates-account` | URI prefix for the flow routes. |
 | `routes.middleware` | `string[]` | `['web']` | Middleware stack applied to the flow routes. Keep the session (`web`) group — state and PKCE use the session. |
-| `routes.logout_enabled` | `bool` | `true` | Register `GET /reducates-account/logout` (`reducates-account.logout`). Disable if you prefer POST-only logout and want to wire revocation into your own logout action. |
+| `routes.logout_enabled` | `bool` | `true` | Register `POST /reducates-account/logout` (`reducates-account.logout`). Your own logout action revokes the tokens too, because the package listens to Laravel's `Logout` event. |
 
-The three routes are: `GET /reducates-account/redirect` (name `reducates-account.login`), `GET /reducates-account/callback`
-(name `reducates-account.callback`), and `GET /reducates-account/logout` (name `reducates-account.logout`, gated by
-`routes.logout_enabled`).
+The routes are listed in [Login/logout flow](login-flow.md#routes).
 
 ### `launcher`
 
@@ -127,8 +129,27 @@ the endpoint the list is read from.
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `redirects.after_login` | `string` | `/home` | Fallback path after a successful login when the user had no intended URL. |
-| `redirects.after_logout` | `string` | `/` | Path after logout. |
-| `redirects.on_error` | `string` (route name) | `login` | Route the user is redirected to when the OAuth flow fails (`error=access_denied`), the resolver denies linkage, the account is suspended/deleted, or the `reducates-account.active` middleware logs the user out. A `reducates-account-sso.error` flash message is set for display. |
+| `redirects.after_logout` | `string` | `/` | Path after a local logout. Not used while `logout.global` is `true`. |
+| `redirects.on_error` | `string` (route name) | `reducates-account.error` | Route the user is redirected to when the OAuth flow fails (`error=access_denied`), the resolver denies linkage, the account is suspended/deleted, or the `reducates-account.active` middleware logs the user out. A `reducates-account-sso.error` flash message is set for display. |
+
+### `logout`
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `logout.global` | `bool` | `true` | End the Reducates Account session too. `false` ends only the local session. |
+| `logout.post_logout_redirect_uri` | `?string` | `REDUCATES_ACCOUNT_SSO_POST_LOGOUT_REDIRECT_URI` (`null`) | Where Reducates Account sends the browser after a global logout. It must be registered on your client. |
+
+### `silent`
+
+Used by the `reducates-account.silent` middleware.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `silent.enabled` | `bool` | `REDUCATES_ACCOUNT_SSO_SILENT_ENABLED` (`true`) | `false` makes the middleware a pass-through. |
+| `silent.cooldown_seconds` | `int` | `REDUCATES_ACCOUNT_SSO_SILENT_COOLDOWN` (`300`) | How long a guest without a Reducates Account session is not checked again. |
+| `silent.checked_cookie` | `string` | `reducates_account_sso_checked` | Cookie that remembers the last check. |
+| `silent.hint_cookie` | `string` | `reducates_account_sso_epoch` | Cookie that asks for a new check when its value changes. |
+| `silent.except` | `string[]` | `[]` | More paths that are never checked, as patterns such as `docs/*`. |
 
 ### `exclusive`
 
