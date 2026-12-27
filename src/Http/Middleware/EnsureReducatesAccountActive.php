@@ -30,11 +30,10 @@ class EnsureReducatesAccountActive
             return $next($request);
         }
 
-        Auth::logout();
-
         // A stateless request (API route outside the web group) has no session
         // store: nothing to invalidate and no login page to redirect a
-        // non-browser caller to. Reject with 401 instead of crashing.
+        // non-browser caller to. Its guard may be a token guard, which cannot
+        // log out either. Reject with 401 instead of crashing.
         if (! $request->hasSession()) {
             return new JsonResponse(
                 ['message' => 'Your Reducates Account identity is suspended or deleted on this application.'],
@@ -42,6 +41,7 @@ class EnsureReducatesAccountActive
             );
         }
 
+        Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         $request->session()->flash(

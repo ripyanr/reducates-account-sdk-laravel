@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use ReducatesAccount\Sso\Models\LinkedAccount;
 use ReducatesAccount\Sso\Tests\Fixtures\User;
@@ -63,6 +65,26 @@ it('rejects stateless requests with a non-active account instead of failing on t
     ]);
 
     $this->actingAs($user)->get('/api/protected')->assertStatus(401);
+});
+
+it('rejects a non-active account behind a token guard, which has no logout', function (): void {
+    config()->set('reducates-account-sso.middleware.enforce_status', true);
+
+    $user = User::create(['name' => 'Budi', 'email' => 'budi@example.com']);
+    LinkedAccount::query()->create([
+        'reducates_account_sub' => '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
+        'user_type' => LinkedAccount::morphTypeFor($user),
+        'user_id' => $user->id,
+        'status' => LinkedAccount::STATUS_SUSPENDED,
+    ]);
+
+    Auth::viaRequest('token-of-user', fn (Request $request): ?User => $request->bearerToken() === 'good' ? $user : null);
+    config()->set('auth.guards.api', ['driver' => 'token-of-user']);
+    Route::get('/api/protected', fn () => 'ok')->middleware(['auth:api', 'reducates-account.active']);
+
+    $this->get('/api/protected', ['Authorization' => 'Bearer good'])
+        ->assertStatus(401)
+        ->assertJsonPath('message', 'Your Reducates Account identity is suspended or deleted on this application.');
 });
 
 it('does not enforce status when disabled', function (): void {
