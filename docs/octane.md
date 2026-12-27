@@ -20,9 +20,9 @@ responsibility.
   cached under `reducates-account-sso:m2m-token` in the configured `directory.cache_store` (default: your
   application's default store), with a TTL derived from the token's expiry. All workers share one
   token; no worker-private copies exist to leak or diverge.
-- **Session and auth state flow through Laravel.** The `reducates-account-sso.state` / `reducates-account-sso.verifier`
-  session keys, the flash messages, and the authenticated user all live in Laravel's session
-  store — flushed and reloaded per request exactly as Octane expects.
+- **Session and auth state flow through Laravel.** Sign-ins under way live in your cache store, and
+  the flash messages and the authenticated user in Laravel's session store — flushed and reloaded
+  per request exactly as Octane expects.
 - **The webhook claim table is shared, durable state.** Event-id deduplication runs through the
   database (`reducates_account_webhook_events`), so concurrent deliveries hitting different workers are
   still deduplicated correctly; the unique primary key plus the catch-and-re-read on

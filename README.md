@@ -221,7 +221,7 @@ Start with `php artisan reducates-account:check`.
 | Symptom | Cause and fix |
 | --- | --- |
 | `server.base_url is not configured` | `REDUCATES_ACCOUNT_SSO_SERVER_URL` is empty. It has no default. |
-| `419` on the callback | The callback was refreshed or opened twice, or the session was lost on the way. State and PKCE verifier work once: start again from the login button. If it happens every time, check that the application keeps its session cookie. |
+| `419` on the callback | The callback was refreshed or opened twice, or the sign-in took longer than ten minutes. State and PKCE verifier work once: start again from the login button. If it happens every time, check that the browser keeps the application's cookies and that the default cache store is shared by all web servers (not `array`). |
 | Login ends on the error page | The page shows the reason, usually a rejected consent, an email that is not verified, or a suspended account. |
 | `405` on logout | The logout route accepts `POST` only. Use a form with `@csrf`. |
 | Webhooks answer `200` but nothing happens | A delivery that fails verification is dropped without an error status. The reason is in your application log: a wrong secret, or a clock more than 300 seconds off. |
