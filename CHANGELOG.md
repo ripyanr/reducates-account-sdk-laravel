@@ -10,9 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `SECURITY.md` and `docs/README.md`. README and CONTRIBUTING now point at this repository and the Reducates Account identity server. The package remains MIT-licensed.
+- README: logout form, middleware and command tables, and troubleshooting. `docs/configuration.md` describes the `logout` and `silent` keys.
 
 ### Fixed
 
+- Documentation: `REDUCATES_ACCOUNT_SSO_SERVER_URL` has no default, logout is a `POST` route that also ends the Reducates Account session by default, and login errors open the package's error page.
 - `reducates-account.active` answers `401` instead of crashing with a 500 when it rejects a request without a session, such as an API route outside the `web` group.
 
 ## [0.6.0] - 2026-12-23

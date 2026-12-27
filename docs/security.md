@@ -45,12 +45,12 @@ database.
 ## Session & token lifetime
 
 **Access tokens remain valid until they expire (~15 minutes) even after the user logs out of the
-Reducates Account SSO session**, and there is no RP-initiated logout: your application cannot end the
-browser's session against the Reducates Account domain, and a token issued before logout keeps working
-against Reducates Account's APIs until its `exp`. `reducates-account.logout` mitigates this with **best-effort
+Reducates Account SSO session**: a token issued before logout keeps working against Reducates
+Account's APIs until its `exp`. `reducates-account.logout` mitigates this with **best-effort
 revocation** of the stored access and refresh tokens — when the server is reachable, the access
 token dies immediately; when it is not, the local copies are still destroyed and revocation simply
-fails soft.
+fails soft. With `logout.global` (the default) it then ends the browser's session at Reducates
+Account too.
 
 Applications that need a harder kill-off — suspension or compromise response measured in seconds,
 not minutes — should combine all three layers:

@@ -48,10 +48,14 @@ Browser                     Laravel app                          Reducates Accou
 | --- | --- | --- |
 | `GET /reducates-account/redirect` | `reducates-account.login` | Starts the flow. Link your "Login with Reducates Account" button here (`<x-reducates-account::button />` does this for you). |
 | `GET /reducates-account/callback` | `reducates-account.callback` | Handles the authorization server's redirect. |
-| `GET /reducates-account/logout` | `reducates-account.logout` | Local logout + best-effort token revocation. Registered only when `routes.logout_enabled` is `true`. |
+| `GET /reducates-account/register` | `reducates-account.register` | Starts the flow at account registration (`prompt=create`). |
+| `GET /reducates-account/silent` | `reducates-account.silent` | Signs in without a login page when the user already has a Reducates Account session (`prompt=none`). |
+| `GET /reducates-account/error` | `reducates-account.error` | Shows why a login failed, with a link to try again. |
+| `POST /reducates-account/logout` | `reducates-account.logout` | Local logout, token revocation, and by default the end of the Reducates Account session. Registered only when `routes.logout_enabled` is `true`. |
 
-All three run inside the `web` middleware group (configurable via `routes.middleware`). The prefix
-is configurable via `routes.prefix`.
+They run inside the `web` middleware group (configurable via `routes.middleware`), so the logout form
+needs `@csrf`. The prefix is configurable via `routes.prefix`. The webhook and app launcher routes
+are described in [webhooks.md](webhooks.md) and the [README](../README.md#app-launcher).
 
 ## Session keys
 
@@ -59,7 +63,7 @@ is configurable via `routes.prefix`.
 | --- | --- | --- |
 | `reducates-account-sso.state` | redirect | Single use — pulled (deleted) by the callback |
 | `reducates-account-sso.verifier` | redirect | Single use — pulled (deleted) by the callback |
-| `reducates-account-sso.error` | callback / middleware | Flash — one request, for your login page to display |
+| `reducates-account-sso.error` | callback / middleware | Flash — one request, shown by the error page |
 
 Because both values are *pulled* on the callback request, a second visit to the callback URL (a
 refresh, a replayed bookmark) can never complete the exchange — the state comparison fails and the
@@ -75,7 +79,7 @@ and the PKCE verifier.
    (for example `error=access_denied` when the user rejected consent, or `access_denied` when an
    admin revoked the client), the callback flashes `error_description` (or `error`) to the
    `reducates-account-sso.error` session key and redirects to the route named by
-   `redirects.on_error`. No exception is thrown; show the flash message on your login page.
+   `redirects.on_error`. No exception is thrown; the error page shows the message.
 3. **Callback, state mismatch.** Missing/unknown `state`, a missing session verifier, or a
    non-matching comparison (constant-time via `hash_equals`) aborts with **419**. This is the CSRF
    defense for the flow.
@@ -106,7 +110,7 @@ and the PKCE verifier.
 
 ## Logout
 
-`GET /reducates-account/logout` (`reducates-account.logout`):
+`POST /reducates-account/logout` (`reducates-account.logout`):
 
 1. Looks up the user's `reducates_account_accounts` row.
 2. Best-effort revokes the refresh token, then the access token, at `/oauth/revoke`. Failures
@@ -114,13 +118,16 @@ and the PKCE verifier.
    identity server being down.
 3. Clears the locally stored tokens regardless of the revocation outcome.
 4. Runs `Auth::logout()`, invalidates the session, and regenerates the CSRF token.
-5. Redirects to the `redirects.after_logout` path (`/` by default).
+5. With `logout.global` (the default), redirects to `/oauth/logout` on the server with a signed
+   request, which ends the Reducates Account session and returns the browser to
+   `logout.post_logout_redirect_uri` when that address is registered on your client. Without it,
+   redirects to the `redirects.after_logout` path (`/` by default).
 
-There is **no RP-initiated single logout**: logging out of your application does not log the user
-out of Reducates Account (their SSO session lives in the browser against the Reducates Account domain, which your
-application cannot touch), and there is no front/back-channel logout channel in this SDK. The
-security trade-offs, and the `middleware.enforce_status` + webhooks pattern for immediate local
-kill-off, are discussed in [security.md](security.md#session--token-lifetime).
+The reverse direction reaches you as well: when the user signs out at Reducates Account, the
+`user.signed_out` webhook tells your application, and a listener can end the local session. See
+[webhooks.md](webhooks.md#back-channel-logout-usersigned_out). The security trade-offs, and the
+`middleware.enforce_status` + webhooks pattern for immediate local kill-off, are discussed in
+[security.md](security.md#session--token-lifetime).
 
 ## Token storage
 
@@ -161,13 +168,16 @@ The `invalid_grant` → **logout + re-login** contract is absolute: Reducates Ac
 token on every use and revokes the whole family on reuse, so an `invalid_grant` response is
 permanent for that token lineage. `TokenService::refresh()` already clears the stored tokens
 before rethrowing, so the next login starts clean. See also
-[security.md](security.md#replay--reuse) for why retrying the grant is harmful.
+[security.md](security.md#replay--reuse-the-invalid_grant-contract) for why retrying the grant is harmful.
 
-## Error display on the login page
+## Error display
 
 Every user-facing failure path funnels into one convention — a flashed `reducates-account-sso.error`
-message plus a redirect to the route named by `redirects.on_error`. Display it wherever you render
-your login form:
+message plus a redirect to the route named by `redirects.on_error`. By default that is the package's
+own error page. To show the message on your login page instead, set `redirects.on_error` to the name
+of that route and render the message there. Do not combine this with the
+`reducates-account.exclusive` middleware on the same route: it sends guests on to Reducates Account
+before they can read the message.
 
 ```blade
 @if (session('reducates-account-sso.error'))
