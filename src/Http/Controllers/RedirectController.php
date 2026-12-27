@@ -5,12 +5,15 @@ namespace ReducatesAccount\Sso\Http\Controllers;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use ReducatesAccount\Sso\Client\ReducatesAccountClient;
+use ReducatesAccount\Sso\Flow\LoginFlow;
+use ReducatesAccount\Sso\Flow\LoginFlowStore;
 use ReducatesAccount\Sso\Flow\Pkce;
 
 final class RedirectController
 {
     public function __construct(
         private readonly ReducatesAccountClient $client,
+        private readonly LoginFlowStore $flows,
     ) {}
 
     public function __invoke(Request $request): RedirectResponse
@@ -48,29 +51,21 @@ final class RedirectController
         $state = bin2hex(random_bytes(32));
         $verifier = Pkce::verifier();
 
-        $request->session()->put('reducates-account-sso.state', $state);
-        $request->session()->put('reducates-account-sso.verifier', $verifier);
-
-        if ($silent) {
-            $request->session()->put('reducates-account-sso.silent', true);
-        } else {
-            $request->session()->forget('reducates-account-sso.silent');
-        }
-
         $returnTo = $this->sanitizeReturnTo(
             $request,
             $request->query('next') ?? $request->query('return_to'),
         );
 
-        if ($returnTo !== null) {
-            $request->session()->put('reducates-account-sso.return_to', $returnTo);
-        } else {
-            $request->session()->forget('reducates-account-sso.return_to');
+        // The page the auth middleware stopped. The session remembers only the
+        // last one, so each tab takes its own along.
+        if ($returnTo === null && ! $silent) {
+            $intended = $request->session()->get('url.intended');
+            $returnTo = is_string($intended) && $intended !== '' ? $intended : null;
         }
 
         return redirect()->away(
             $this->client->authorizationUrl($state, Pkce::challenge($verifier), $prompt, $extraParams),
-        );
+        )->withCookies($this->flows->put($request, new LoginFlow($state, $verifier, $silent, $returnTo)));
     }
 
     private function sanitizeReturnTo(Request $request, mixed $candidate): ?string

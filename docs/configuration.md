@@ -71,7 +71,7 @@ settings.
 | --- | --- | --- | --- |
 | `routes.enabled` | `bool` | `true` | Register the login/callback/logout routes. Disable if you want to mount them yourself. |
 | `routes.prefix` | `string` | `reducates-account` | URI prefix for the flow routes. |
-| `routes.middleware` | `string[]` | `['web']` | Middleware stack applied to the flow routes. Keep the session (`web`) group — state and PKCE use the session. |
+| `routes.middleware` | `string[]` | `['web']` | Middleware stack applied to the flow routes. Keep the `web` group: the login needs the session, and `EncryptCookies` protects the cookie that carries the state. |
 | `routes.logout_enabled` | `bool` | `true` | Register `POST /reducates-account/logout` (`reducates-account.logout`). Your own logout action revokes the tokens too, because the package listens to Laravel's `Logout` event. |
 
 The routes are listed in [Login/logout flow](login-flow.md#routes).

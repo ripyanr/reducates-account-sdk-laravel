@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-27
+
 ### Added
 
 - `SECURITY.md` and `docs/README.md`. README and CONTRIBUTING now point at this repository and the Reducates Account identity server. The package remains MIT-licensed.
@@ -14,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Several tabs opened at once can all sign in. Each sign-in now has its own cookie and cache entry instead of one place in the session, where the tabs overwrote each other and ended on a 419 page. Every tab also returns to its own page. The default cache store must be shared by all web servers. Sign-ins under way during the upgrade have to start again.
 - Documentation: `REDUCATES_ACCOUNT_SSO_SERVER_URL` has no default, logout is a `POST` route that also ends the Reducates Account session by default, and login errors open the package's error page.
 - `reducates-account.active` answers `401` instead of crashing with a 500 when it rejects a request without a session, such as an API route outside the `web` group.
 

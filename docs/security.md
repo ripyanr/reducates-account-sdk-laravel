@@ -7,7 +7,7 @@ deliberately does not promise. Read it before putting the package in front of re
 
 | Threat | Mitigation | Where |
 | --- | --- | --- |
-| CSRF on the authorization response (attacker forges or replays a callback) | Cryptographically random 32-byte `state`, stored server-side in the session, compared with `hash_equals`, and **single-use** (pulled from the session on first callback) | `/reducates-account/callback`; a mismatch aborts with 419 |
+| CSRF on the authorization response (attacker forges or replays a callback) | Cryptographically random 32-byte `state`, tied to the browser by an encrypted `HttpOnly` cookie of its own, compared with `hash_equals`, and **single-use** (its entry is pulled from the cache on first callback) | `/reducates-account/callback`; a mismatch aborts with 419 |
 | Authorization-code interception (network attacker or malicious browser extension steals the code) | PKCE with the S256 method: the 64-byte verifier never leaves the server; the code is worthless without it and the verifier is single-use | Redirect + token exchange |
 | MITM on the backchannel | Server base URL must be `https://` (plain HTTP only with `APP_ENV=local` **and** `server.allow_insecure`); client secret and Basic auth travel only over that channel | `ReducatesAccountClient` URL builder |
 | Tokens exposed to the browser | Tokens live exclusively server-side: exchanged, stored, refreshed, and revoked from Laravel; nothing token-shaped is ever set in a cookie or returned to the client | Flow controllers + `TokenService` |

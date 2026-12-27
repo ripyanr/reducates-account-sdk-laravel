@@ -61,26 +61,36 @@ are described in [webhooks.md](webhooks.md) and the [README](../README.md#app-la
 
 | Key | Written by | Lifetime |
 | --- | --- | --- |
-| `reducates-account-sso.state` | redirect | Single use — pulled (deleted) by the callback |
-| `reducates-account-sso.verifier` | redirect | Single use — pulled (deleted) by the callback |
 | `reducates-account-sso.error` | callback / middleware | Flash — one request, shown by the error page |
 
-Because both values are *pulled* on the callback request, a second visit to the callback URL (a
-refresh, a replayed bookmark) can never complete the exchange — the state comparison fails and the
-request aborts with **419 Page Expired**. This is the single-use guarantee for both the CSRF state
-and the PKCE verifier.
+## Sign-ins under way
+
+Each sign-in is kept on its own, not in the session. A browser that opens several tabs at once starts
+one in every tab, often before it has a session, and all of them can finish.
+
+| Where | What | Lifetime |
+| --- | --- | --- |
+| Your default cache store, under a hash of the state | PKCE verifier, page to return to, whether it is a silent check | 10 minutes, single use: pulled by the callback |
+| Cookie `reducates_account_sso_flow_…`, one per sign-in, on the route prefix | The state, encrypted by Laravel's `EncryptCookies` | 10 minutes, cleared by the callback |
+
+The cache store must be shared by all your web servers; `array` does not work. At most ten sign-ins
+are kept per browser, and the oldest go first.
+
+The callback *pulls* the entry, so a second visit to the callback URL (a refresh, a replayed
+bookmark) can never complete the exchange and aborts with **419 Page Expired**. This is the
+single-use guarantee for both the CSRF state and the PKCE verifier.
 
 ## What happens at each step
 
 1. **Redirect.** A 32-byte random hex `state` and a PKCE verifier (64 random bytes, base64url) are
-   generated and stored in the session; the user is redirected to `/oauth/authorize` with the S256
+   generated and stored as described above; the user is redirected to `/oauth/authorize` with the S256
    code challenge — the verifier itself never leaves the server.
 2. **Callback, authorization error.** If Reducates Account redirects back with an `error` query parameter
    (for example `error=access_denied` when the user rejected consent, or `access_denied` when an
    admin revoked the client), the callback flashes `error_description` (or `error`) to the
    `reducates-account-sso.error` session key and redirects to the route named by
    `redirects.on_error`. No exception is thrown; the error page shows the message.
-3. **Callback, state mismatch.** Missing/unknown `state`, a missing session verifier, or a
+3. **Callback, state mismatch.** Missing/unknown `state`, no cookie for it in this browser, or a
    non-matching comparison (constant-time via `hash_equals`) aborts with **419**. This is the CSRF
    defense for the flow.
 4. **Token exchange.** The code + verifier are posted to `/oauth/token` with HTTP Basic client

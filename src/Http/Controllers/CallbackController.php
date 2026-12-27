@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Auth;
 use ReducatesAccount\Sso\Client\ReducatesAccountClient;
 use ReducatesAccount\Sso\Contracts\UserResolver;
 use ReducatesAccount\Sso\Exceptions\AccountLinkageDenied;
+use ReducatesAccount\Sso\Flow\LoginFlow;
+use ReducatesAccount\Sso\Flow\LoginFlowStore;
 use ReducatesAccount\Sso\Tokens\TokenService;
 use Symfony\Component\HttpFoundation\Cookie;
 
@@ -16,19 +18,22 @@ final class CallbackController
     public function __construct(
         private readonly ReducatesAccountClient $client,
         private readonly TokenService $tokens,
+        private readonly LoginFlowStore $flows,
     ) {}
 
     public function __invoke(Request $request, UserResolver $resolver): RedirectResponse
     {
-        $isSilent = (bool) $request->session()->pull('reducates-account-sso.silent', false);
-        $returnTo = $request->session()->pull('reducates-account-sso.return_to');
-        $returnTo = is_string($returnTo) && $returnTo !== '' ? $returnTo : null;
+        $flow = $this->flows->pull($request);
+        $response = $this->finish($request, $resolver, $flow);
 
+        return $flow === null ? $response : $response->withCookie($this->flows->forgetCookie($request, $flow));
+    }
+
+    private function finish(Request $request, UserResolver $resolver, ?LoginFlow $flow): RedirectResponse
+    {
         $checkedName = (string) config('reducates-account-sso.silent.checked_cookie', 'reducates_account_sso_checked');
 
-        if ($isSilent && $request->query('error') === 'login_required') {
-            $request->session()->forget(['reducates-account-sso.state', 'reducates-account-sso.verifier']);
-
+        if ($flow?->silent === true && $request->query('error') === 'login_required') {
             $hintName = (string) config('reducates-account-sso.silent.hint_cookie', 'reducates_account_sso_epoch');
             $hint = $request->cookie($hintName);
             $checkedValue = is_string($hint) && $hint !== '' ? $hint : '0';
@@ -46,7 +51,7 @@ final class CallbackController
                 Cookie::SAMESITE_LAX,
             );
 
-            return redirect()->to($returnTo ?? '/')->withCookie($cookie);
+            return redirect()->to($flow->returnTo ?? '/')->withCookie($cookie);
         }
 
         if ($request->filled('error')) {
@@ -58,15 +63,11 @@ final class CallbackController
             return redirect()->route((string) config('reducates-account-sso.redirects.on_error', 'reducates-account.error'));
         }
 
-        $state = $request->session()->pull('reducates-account-sso.state');
-        $verifier = $request->session()->pull('reducates-account-sso.verifier');
-
-        if (! is_string($state) || ! is_string($verifier)
-            || ! hash_equals($state, (string) $request->query('state', ''))) {
+        if ($flow === null) {
             abort(419, 'The SSO state parameter is invalid or has expired.');
         }
 
-        $tokens = $this->client->exchangeCode((string) $request->query('code', ''), $verifier);
+        $tokens = $this->client->exchangeCode((string) $request->query('code', ''), $flow->verifier);
         $userinfo = $this->client->userinfo($tokens->accessToken);
 
         try {
@@ -94,8 +95,12 @@ final class CallbackController
             Cookie::SAMESITE_LAX,
         );
 
-        $response = $returnTo !== null
-            ? redirect()->to($returnTo)
+        if ($flow->returnTo !== null && $request->session()->get('url.intended') === $flow->returnTo) {
+            $request->session()->forget('url.intended');
+        }
+
+        $response = $flow->returnTo !== null
+            ? redirect()->to($flow->returnTo)
             : redirect()->intended((string) config('reducates-account-sso.redirects.after_login', '/home'));
 
         return $response->withCookie($forgetCookie);
